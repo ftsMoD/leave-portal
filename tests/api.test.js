@@ -25,7 +25,7 @@ let driver;
 before(async () => {
   if (process.env.TEST_DATABASE_URL) {
     driver = createPgDriver(process.env.TEST_DATABASE_URL);
-    await driver.query('DROP TABLE IF EXISTS audit_log, password_tokens, leave_requests, balance_adjustments, entitlements, users, leave_types CASCADE');
+    await driver.query('DROP TABLE IF EXISTS email_log, audit_log, password_tokens, leave_requests, balance_adjustments, entitlements, users, leave_types CASCADE');
     await driver.query(fs.readFileSync(SCHEMA_PATH, 'utf8'));
     await seedDemo(driver);
   } else {
@@ -267,6 +267,117 @@ test('staff admin: create, temp password, forced change, setup email + reset', a
   assert.equal((await call('DELETE', `/api/admin/staff/${newId}`, { token: T.admin })).status, 200);
   // Staff with history can't be deleted (deactivate instead).
   assert.equal((await call('DELETE', `/api/admin/staff/${T.carloId}`, { token: T.admin })).status, 409);
+});
+
+test('set-up email failure reports the mail server reason', async () => {
+  const staff = (await call('GET', '/api/admin/staff', { token: T.admin })).data;
+  const carlo = staff.find((x) => x.email === 'dev@example.com');
+  setTestTransport({ sendMail: async () => { throw new Error('Invalid login: 535 Username and Password not accepted'); } });
+  try {
+    const res = await call('POST', `/api/admin/staff/${carlo.id}/setup-email`, { token: T.admin });
+    assert.equal(res.status, 502);
+    assert.match(res.data.error, /535 Username and Password not accepted/);
+    // A failed notification never blocks the leave request itself.
+    const r = await apply(T.carlo, { leave_type: 'Public Holiday', start_date: mon2027(25), end_date: mon2027(25) });
+    assert.equal(r.status, 201);
+    assert.equal(r.data.email, false);
+  } finally {
+    setTestTransport({ sendMail: async (m) => { sent.push(m); return { messageId: String(sent.length) }; } });
+  }
+});
+
+test('set-up emails: on create, in bulk, and skipped when a valid link exists', async () => {
+  sent.length = 0;
+  const created = await call('POST', '/api/admin/staff', { token: T.admin, body: {
+    name: 'Ivy Tan', email: 'ivy@example.com', location: 'Singapore', role: 'user', entitlements: { 'Annual Leave': 12 }, send_setup_email: true,
+  } });
+  assert.equal(created.status, 201);
+  assert.equal(created.data.email, true);
+  assert.deepEqual(sent.at(-1).to, ['ivy@example.com']);
+  assert.match(sent.at(-1).subject, /Set up your IXS Leave Portal password/);
+  assert.match(sent.at(-1).html, /Newsreader/); // IXS-branded template
+
+  const second = await call('POST', '/api/admin/staff', { token: T.admin, body: {
+    name: 'Jon Lim', email: 'jon@example.com', location: 'Singapore', role: 'user', entitlements: {},
+  } });
+  assert.equal(second.data.email, null);
+  sent.length = 0;
+  assert.equal((await call('POST', '/api/admin/staff/setup-emails', { token: T.marcus })).status, 403);
+  const bulk = await call('POST', '/api/admin/staff/setup-emails', { token: T.admin });
+  assert.equal(bulk.status, 200);
+  assert.deepEqual(sent.map((m) => m.to[0]), ['jon@example.com']); // Ivy already has a valid link
+  sent.length = 0;
+  const again = await call('POST', '/api/admin/staff/setup-emails', { token: T.admin });
+  assert.equal(again.data.sent, 0);
+  assert.equal(sent.length, 0);
+  T.ivyId = created.data.id;
+});
+
+test('automation: reminders, escalation, set-up reminders, idempotency', async () => {
+  const automation = require('../server/automation');
+  const monday = '2027-06-14';
+  assert.equal(new Date(`${monday}T00:00:00Z`).getUTCDay(), 1);
+  assert.equal(automation.workingDaysBetween('2027-06-11', '2027-06-14'), 1); // Fri → Mon
+  assert.equal(automation.workingDaysBetween('2027-06-14', '2027-06-14'), 0);
+
+  const r = await apply(T.daniel, { leave_type: 'Annual Leave', start_date: mon2027(45), end_date: mon2027(45), reason: 'Automation test' });
+  assert.equal(r.status, 201);
+  const id = r.data.request.id;
+  await driver.query("UPDATE leave_requests SET created_at = '2027-06-07T02:00:00Z' WHERE id = $1", [id]); // 5 working days before
+  // Ivy's set-up link expired unused.
+  await driver.query("UPDATE password_tokens SET expires_at = now() - interval '1 hour' WHERE user_id = $1", [T.ivyId]);
+
+  const mine = (list, to, re) => list.filter((m) => m.to.includes(to) && re.test(m.subject) && (m.text.includes('Daniel Ong') || to === 'ivy@example.com'));
+
+  sent.length = 0;
+  const dry = await automation.runDaily(driver, { today: monday, dryRun: true, actor: { id: null, name: 'Test' } });
+  assert.equal(sent.length, 0);
+  assert.ok(dry.planned.some((p) => p.kind === 'reminder' && p.to.includes('ceo@example.com')));
+  assert.ok(dry.planned.some((p) => p.kind === 'escalation' && p.to.includes('admin@example.com')));
+
+  const run1 = await automation.runDaily(driver, { today: monday });
+  assert.equal(run1.failed.length, 0);
+  assert.equal(mine(sent, 'ceo@example.com', /^Reminder/).length, 1);
+  assert.equal(mine(sent, 'admin@example.com', /^Escalation/).length, 1);
+  assert.equal(mine(sent, 'ivy@example.com', /Reminder: set up/).length, 1);
+  assert.match(sent.find((m) => m.to.includes('ivy@example.com')).text, /\?reset=/);
+
+  // Same day again: nothing new. Next day: reminder not due yet. Two working days later: reminder again, no second escalation.
+  sent.length = 0;
+  await automation.runDaily(driver, { today: monday });
+  assert.equal(sent.length, 0);
+  await automation.runDaily(driver, { today: '2027-06-15' });
+  assert.equal(mine(sent, 'ceo@example.com', /^Reminder/).length, 0);
+  await automation.runDaily(driver, { today: '2027-06-16' });
+  assert.equal(mine(sent, 'ceo@example.com', /^Reminder/).length, 1);
+  assert.equal(mine(sent, 'admin@example.com', /^Escalation/).length, 0);
+  assert.equal(mine(sent, 'ivy@example.com', /Reminder: set up/).length, 0); // once only
+
+  // Admin view and run-now.
+  const view = await call('GET', '/api/admin/automation', { token: T.admin });
+  assert.equal(view.status, 200);
+  assert.equal(view.data.config.reminder_days, 2);
+  assert.ok(view.data.runs.length >= 1);
+  assert.equal((await call('POST', '/api/admin/automation/run', { token: T.marcus, body: { dry_run: true } })).status, 403);
+  assert.equal((await call('POST', '/api/admin/automation/run', { token: T.admin, body: { dry_run: true } })).status, 200);
+
+  assert.equal((await call('PATCH', `/api/requests/${id}`, { token: T.daniel, body: { status: 'Cancelled' } })).status, 200);
+});
+
+test('cron endpoint requires CRON_SECRET', async () => {
+  delete process.env.CRON_SECRET;
+  assert.equal((await call('GET', '/api/cron/daily')).status, 503);
+  process.env.CRON_SECRET = 'cron-test-secret';
+  try {
+    assert.equal((await call('GET', '/api/cron/daily')).status, 401);
+    const bad = await fetch(`${base}/api/cron/daily`, { headers: { Authorization: 'Bearer nope' } });
+    assert.equal(bad.status, 401);
+    const ok = await fetch(`${base}/api/cron/daily`, { headers: { Authorization: 'Bearer cron-test-secret' } });
+    assert.equal(ok.status, 200);
+    assert.match((await ok.json()).message, /sent/);
+  } finally {
+    delete process.env.CRON_SECRET;
+  }
 });
 
 test('admin guard rails', async () => {

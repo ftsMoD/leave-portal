@@ -193,12 +193,52 @@ async function sendSetupEmail(db, actor, userId) {
   if (!user.active) throw httpError(400, 'Reactivate this account first.');
   const token = await createPasswordToken(db.query, user.id, SETUP_HOURS);
   const sent = await mailer.sendPasswordLink(user, token, 'setup');
-  if (!sent) throw httpError(502, 'The email could not be sent. Check the SMTP settings.');
+  if (!sent) {
+    throw httpError(502, `The email could not be sent. Check the SMTP settings in Vercel. Mail server said: ${mailer.lastEmailError() || 'no response'}`);
+  }
   await audit(db.query, actor, 'staff.setup_email', `${actor.name} sent a password set-up email to ${user.name}`);
   return { message: `Set-up email sent to ${user.email}.` };
 }
 
+// Bulk invite: everyone active who has never set a password and has no unexpired link
+// (or everyone without a password when resend=true). Sent one by one; a failure doesn't stop the rest.
+const BULK_LIMIT = 50;
+async function sendSetupEmails(db, actor, { resend = false } = {}) {
+  if (!mailer.emailConfigured()) throw httpError(400, 'Email is not configured (SMTP settings missing).');
+  if (!mailer.appUrl()) throw httpError(400, 'APP_URL is not set, so the email links would not work.');
+  const { rows } = await db.query(
+    `SELECT u.id, u.name, u.email FROM users u
+     WHERE u.active AND u.password_hash IS NULL
+       AND ($1::boolean OR NOT EXISTS (SELECT 1 FROM password_tokens t WHERE t.user_id = u.id AND t.expires_at > now()))
+     ORDER BY u.name`,
+    [resend]
+  );
+  const batch = rows.slice(0, BULK_LIMIT);
+  const sent = [];
+  const failed = [];
+  for (const user of batch) {
+    const token = await createPasswordToken(db.query, user.id, SETUP_HOURS);
+    if (await mailer.sendPasswordLink(user, token, 'setup')) sent.push(user.name);
+    else {
+      // Undelivered link: drop it so the next bulk run picks this person up again.
+      await db.query('DELETE FROM password_tokens WHERE user_id = $1', [user.id]);
+      failed.push({ name: user.name, error: mailer.lastEmailError() || 'no response' });
+    }
+  }
+  if (sent.length) {
+    await audit(db.query, actor, 'staff.setup_email', `${actor.name} sent password set-up emails to ${sent.length} staff: ${sent.join(', ')}`);
+  }
+  const remaining = rows.length - batch.length;
+  const parts = [];
+  if (!rows.length) parts.push('Everyone without a password already has a valid set-up link.');
+  if (sent.length) parts.push(`Set-up email sent to ${sent.length} staff member${sent.length === 1 ? '' : 's'}.`);
+  if (failed.length) parts.push(`${failed.length} failed (${failed[0].error}).`);
+  if (remaining > 0) parts.push(`${remaining} more to send: run it again.`);
+  return { message: parts.join(' '), sent: sent.length, failed, remaining };
+}
+
 module.exports = {
   login, requireAuth, changePassword, requestPasswordReset, resetPassword,
-  setTemporaryPassword, sendSetupEmail, publicUser, MIN_PASSWORD_LENGTH,
+  setTemporaryPassword, sendSetupEmail, sendSetupEmails, createPasswordToken, publicUser,
+  MIN_PASSWORD_LENGTH, SETUP_HOURS,
 };

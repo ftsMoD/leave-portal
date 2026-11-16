@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiRequest, createApi, loadSession, saveSession } from './lib/api';
-import { Modal, Notice, PasswordFields, ROLE_LABELS } from './components';
+import { Modal, Notice, PasswordFields, ROLE_LABELS, Wordmark } from './components';
 import { ForcePasswordChange, LoginView, ResetPasswordView, SetupRequired } from './views/AuthViews';
 import MyLeave from './views/MyLeave';
 import Approvals from './views/Approvals';
@@ -14,6 +14,46 @@ const TABS = {
   admin: ['approvals', 'reports', 'staff', 'mine'],
 };
 const TAB_LABELS = { approvals: 'Approvals', team: 'My team', reports: 'Reports', staff: 'Staff', mine: 'My leave' };
+const PAGE_TITLES = { approvals: 'Approvals', team: 'My team', reports: 'Reports', staff: 'Staff & automation', mine: 'My leave' };
+
+const Banner = ({ tone, children }) => (
+  <div className="border-b border-line bg-alt px-5 py-2.5 text-center text-[0.9375rem] text-fg">
+    <span className="inline-flex items-center gap-2">
+      <span aria-hidden="true" className="h-2 w-2 flex-none rounded-full" style={{ background: `var(${tone})` }} />
+      {children}
+    </span>
+  </div>
+);
+
+// Sticky 64px bar: transparent at the top, frosted with a hairline once scrolled.
+function Header({ user, onPassword, onLogout }) {
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 4);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+  return (
+    <header
+      className={`sticky top-0 z-20 border-b transition-colors ${scrolled ? 'border-line backdrop-blur-[12px]' : 'border-transparent'}`}
+      style={scrolled ? { background: 'var(--site-nav-frost)' } : undefined}
+    >
+      <div className="mx-auto flex min-h-[4rem] max-w-content flex-wrap items-center justify-between gap-3 px-5 py-2">
+        <Wordmark />
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+          <span className="hidden items-center gap-2 text-[0.9375rem] sm:inline-flex">
+            <span className="font-medium">{user.name}</span>
+            <span className="chip">{ROLE_LABELS[user.role]}</span>
+          </span>
+          <button type="button" onClick={onPassword} className="link-btn text-[0.9375rem]">Change password</button>
+          <button type="button" onClick={onLogout} className="btn-secondary btn-sm">Log out</button>
+        </div>
+      </div>
+    </header>
+  );
+}
+
 
 // Deep links from emails: ?view=approvals&request=12, ?view=mine, ?reset=<token>
 function readUrl() {
@@ -126,29 +166,22 @@ export default function App() {
   const baseYear = health?.year || new Date().getFullYear();
 
   return (
-    <div className="min-h-screen bg-slate-50 font-sans">
+    <div className="min-h-screen bg-page font-sans text-fg">
       {health?.database === 'pglite' && (
-        <div className="bg-amber-100 px-4 py-2 text-center text-xs text-amber-900">Local demo database — data resets when the dev server restarts.</div>
+        <Banner tone="--site-warning">Local demo database: data resets when the dev server restarts.</Banner>
       )}
       {user.role === 'admin' && health && !health.email && (
-        <div className="bg-sky-50 px-4 py-2 text-center text-xs text-sky-900">
-          Email notifications are off: SMTP settings are not configured yet. Requests still work; approvers just won't get emails.
-        </div>
+        <Banner tone="--site-info">Email is off: SMTP settings are not configured yet. Requests still work, but nobody gets notifications, set-up emails or reminders.</Banner>
       )}
-      <header className="flex flex-wrap items-center justify-between gap-3 bg-white px-4 py-4 shadow sm:px-6">
-        <h1 className="text-xl font-bold text-slate-800">Leave Portal</h1>
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="text-sm text-slate-600">
-            <b>{user.name}</b> <span className="ml-1 rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-500">{ROLE_LABELS[user.role]}</span>
-          </span>
-          <button type="button" onClick={() => setShowPassword(true)} className="text-sm text-slate-500 hover:text-slate-800">Change password</button>
-          <button type="button" onClick={() => handleLogout()} className="rounded bg-red-500 px-3 py-1.5 text-sm text-white hover:bg-red-600">Log out</button>
-        </div>
-      </header>
+      <Header user={user} onPassword={() => setShowPassword(true)} onLogout={() => handleLogout()} />
 
-      <main className="mx-auto max-w-6xl p-4 sm:p-6">
+      <main className="mx-auto max-w-content px-5 pb-20 pt-8 sm:pt-12">
+        <div className="mb-8">
+          <div className="eyebrow mb-3">IXS Leave Portal</div>
+          <h1>{PAGE_TITLES[activeTab]}</h1>
+        </div>
         {tabs.length > 1 && (
-          <nav className="mb-6 flex gap-1 overflow-x-auto border-b border-slate-200" role="tablist">
+          <nav className="mb-8 flex gap-2 overflow-x-auto pb-1" role="tablist" aria-label="Sections">
             {tabs.map((t) => (
               <button
                 key={t}
@@ -156,10 +189,12 @@ export default function App() {
                 role="tab"
                 aria-selected={activeTab === t}
                 onClick={() => { setTab(t); setHighlightId(null); }}
-                className={`-mb-px whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium ${activeTab === t ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500 hover:text-slate-700'}`}
+                className={activeTab === t ? 'btn-primary btn-sm' : 'btn-secondary btn-sm'}
               >
                 {TAB_LABELS[t]}
-                {t === 'approvals' && pendingCount > 0 && <span className="ml-2 rounded-full bg-blue-600 px-2 py-0.5 text-xs text-white">{pendingCount}</span>}
+                {t === 'approvals' && pendingCount > 0 && (
+                  <span className="tabular-nums opacity-80" aria-label={`${pendingCount} pending`}>· {pendingCount}</span>
+                )}
               </button>
             ))}
           </nav>

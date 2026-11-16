@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { countBusinessDays, formatDateTime, formatRange } from '../lib/dates';
 import {
-  BalanceMatrix, DownloadButton, EmptyState, Modal, Notice, RequestTable, Spinner, YearSelect, resultNotice, usePolling,
+  BalanceMatrix, DownloadButton, EmptyState, Modal, Notice, RequestTable, Spinner, Toast, YearSelect, resultNotice, usePolling,
 } from '../components';
 
 const STATUSES = ['Pending', 'Approved', 'Rejected', 'Cancelled'];
@@ -52,7 +52,7 @@ function RequestEditor({ api, request, staff, types, onSaved, onClose }) {
 
   return (
     <Modal title={creating ? 'Add leave record' : `Edit ${request.employee_name}'s leave`} onClose={onClose} wide>
-      <form onSubmit={save} className="space-y-4">
+      <form onSubmit={save} className="space-y-5">
         {error && <Notice notice={{ type: 'error', message: error }} />}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {creating && (
@@ -69,10 +69,10 @@ function RequestEditor({ api, request, staff, types, onSaved, onClose }) {
             <select id="ed-type" className="input" value={form.leave_type} onChange={set('leave_type')}>
               {types.map((t) => <option key={t.name} value={t.name}>{t.name}</option>)}
             </select>
-            {employee && ent === undefined && <p className="mt-1 text-xs text-red-600">N/A for {employee.name}.</p>}
+            {employee && ent === undefined && <p className="mt-1 text-[0.8125rem] text-danger">N/A for {employee.name}.</p>}
           </div>
           <div>
-            <label className="label" htmlFor="ed-details">Type of leave / note {ent === 'unlimited' && <span className="text-red-500">*</span>}</label>
+            <label className="label" htmlFor="ed-details">Type of leave / note {ent === 'unlimited' && <span className="text-danger">*</span>}</label>
             <input id="ed-details" className="input" value={form.details} onChange={set('details')} maxLength={120} placeholder="Required for unlimited types" />
           </div>
           <div>
@@ -100,9 +100,9 @@ function RequestEditor({ api, request, staff, types, onSaved, onClose }) {
             </div>
           )}
         </div>
-        {days > 0 && <p className="text-sm text-slate-500">{days} working day{days === 1 ? '' : 's'}. Balance rules still apply — add an adjustment first if needed.</p>}
+        {days > 0 && <p className="text-[0.9375rem] text-muted">{days} working day{days === 1 ? '' : 's'}. Balance rules still apply — add an adjustment first if needed.</p>}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          {!creating ? <button type="button" className="text-sm text-red-600 hover:underline" onClick={remove}>Delete record</button> : <span />}
+          {!creating ? <button type="button" className="text-[0.9375rem] link-btn is-danger" onClick={remove}>Delete record</button> : <span />}
           <div className="flex gap-2">
             <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
             <button type="submit" className="btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
@@ -115,9 +115,9 @@ function RequestEditor({ api, request, staff, types, onSaved, onClose }) {
 
 function StatCard({ label, value, children }) {
   return (
-    <div className="card p-4">
-      <div className="text-sm text-slate-500">{label}</div>
-      <div className="mt-1 text-3xl font-semibold text-slate-800">{value}</div>
+    <div className="bg-surface p-[var(--tile-pad)]">
+      <div className="eyebrow">{label}</div>
+      <div className="figure mt-3 text-fg">{value}</div>
       {children}
     </div>
   );
@@ -162,27 +162,26 @@ export default function Reports({ api, baseYear }) {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="flex items-center gap-2 text-xs text-slate-500">
-          <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-green-500" aria-hidden="true" />
+        <p className="dot text-[0.9375rem] text-muted">
           Live · refreshes every 30 seconds{summary && ` · updated ${formatDateTime(summary.generated_at)}`}
         </p>
         <div className="flex items-center gap-2">
-          <label htmlFor="report-year" className="text-sm text-slate-500">Year</label>
+          <label htmlFor="report-year" className="eyebrow">Year</label>
           <YearSelect value={year} onChange={setYear} baseYear={baseYear} id="report-year" />
         </div>
       </div>
-      <Notice notice={notice} onDismiss={() => setNotice(null)} />
+      <Toast notice={notice} onDismiss={() => setNotice(null)} />
 
       {!summary ? <Spinner /> : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-px border border-line bg-line sm:grid-cols-3">
           <StatCard label="Waiting for approval" value={summary.pending_count} />
           <StatCard label="On leave today" value={summary.on_leave_today.length}>
-            <ul className="mt-2 space-y-0.5 text-xs text-slate-500">
+            <ul className="mt-3 space-y-1 text-[0.9375rem] text-muted">
               {summary.on_leave_today.map((r) => <li key={r.id}>{r.employee_name} · {r.leave_type}</li>)}
             </ul>
           </StatCard>
           <StatCard label="Starting in the next 14 days" value={summary.upcoming.length}>
-            <ul className="mt-2 space-y-0.5 text-xs text-slate-500">
+            <ul className="mt-3 space-y-1 text-[0.9375rem] text-muted">
               {summary.upcoming.slice(0, 6).map((r) => (
                 <li key={r.id}>{r.employee_name} · {formatRange(r.start_date, r.end_date)}{r.status === 'Pending' ? ' (pending)' : ''}</li>
               ))}
@@ -192,8 +191,8 @@ export default function Reports({ api, baseYear }) {
       )}
 
       <section className="card">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-lg font-semibold text-slate-700">Balances · {year}</h3>
+        <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+          <h2 className="card-title">Balances · {year}</h2>
           <div className="flex flex-wrap gap-2">
             <DownloadButton api={api} path={`/export/balances.csv?year=${year}`} onError={onError}>Balances report</DownloadButton>
             <DownloadButton api={api} path="/export/staff.csv" onError={onError}>Staff & entitlements</DownloadButton>
@@ -203,19 +202,19 @@ export default function Reports({ api, baseYear }) {
       </section>
 
       <section className="card">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-lg font-semibold text-slate-700">All leave records · {year}</h3>
+        <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+          <h2 className="card-title">All leave records · {year}</h2>
           <div className="flex flex-wrap items-center gap-2">
-            <select aria-label="Status" className="input w-auto py-1.5" value={status} onChange={(e) => setStatus(e.target.value)}>
+            <select aria-label="Status" className="input w-auto" value={status} onChange={(e) => setStatus(e.target.value)}>
               <option value="">All statuses</option>
               {STATUSES.map((s) => <option key={s}>{s}</option>)}
             </select>
-            <select aria-label="Employee" className="input w-auto py-1.5" value={person} onChange={(e) => setPerson(e.target.value)}>
+            <select aria-label="Employee" className="input w-auto" value={person} onChange={(e) => setPerson(e.target.value)}>
               <option value="">Everyone</option>
               {staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
             <DownloadButton api={api} path={`/export/requests.csv?year=${year}${status ? `&status=${status}` : ''}`} onError={onError}>Leave report</DownloadButton>
-            <button type="button" className="btn-primary px-2.5 py-1.5 text-xs" onClick={() => setEditing('new')} disabled={!types}>+ Add leave record</button>
+            <button type="button" className="btn-primary btn-sm" onClick={() => setEditing('new')} disabled={!types}>+ Add leave record</button>
           </div>
         </div>
         <RequestTable
@@ -223,21 +222,21 @@ export default function Reports({ api, baseYear }) {
           showEmployee
           showManager
           empty="No leave records for this filter."
-          actions={(r) => <button type="button" className="text-sm text-blue-600 hover:underline" onClick={() => setEditing(r)}>Edit</button>}
+          actions={(r) => <button type="button" className="text-[0.9375rem] link-btn" onClick={() => setEditing(r)}>Edit</button>}
         />
       </section>
 
       <section className="card">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-lg font-semibold text-slate-700">Recent activity</h3>
+        <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+          <h2 className="card-title">Recent activity</h2>
           <DownloadButton api={api} path="/export/activity.csv" onError={onError}>Full activity log</DownloadButton>
         </div>
         {!summary ? <Spinner /> : summary.activity.length === 0 ? <EmptyState>No activity yet.</EmptyState> : (
-          <ul className="divide-y text-sm">
+          <ul className="divide-y text-[0.9375rem]">
             {summary.activity.map((a) => (
-              <li key={a.id} className="flex flex-col gap-0.5 py-2 sm:flex-row sm:gap-4">
-                <span className="w-32 shrink-0 text-xs text-slate-400">{formatDateTime(a.created_at)}</span>
-                <span className="text-slate-700">{a.summary}</span>
+              <li key={a.id} className="flex flex-col gap-0.5 py-3 sm:flex-row sm:gap-4">
+                <span className="w-36 shrink-0 tabular-nums text-muted">{formatDateTime(a.created_at)}</span>
+                <span className="text-fg">{a.summary}</span>
               </li>
             ))}
           </ul>
