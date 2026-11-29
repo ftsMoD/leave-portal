@@ -8,6 +8,8 @@ const leave = require('../server/leave');
 const staff = require('../server/staff');
 const reports = require('../server/reports');
 const mailer = require('../server/mailer');
+const automation = require('../server/automation');
+const crypto = require('node:crypto');
 const { currentYear } = require('../server/dates');
 const { httpError, asyncHandler } = require('../server/errors');
 
@@ -131,7 +133,24 @@ app.get('/api/admin/staff', signedIn, adminOnly, asyncHandler(async (req, res) =
   res.json(await staff.listStaff(req.db));
 }));
 app.post('/api/admin/staff', signedIn, adminOnly, asyncHandler(async (req, res) => {
-  res.status(201).json({ message: 'Staff member added.', ...(await staff.createStaff(req.db, req.user, req.body)) });
+  const created = await staff.createStaff(req.db, req.user, req.body);
+  let message = 'Staff member added.';
+  let email = null;
+  // Optional: send the password set-up email straight away. A failure doesn't undo the new account.
+  if (req.body?.send_setup_email) {
+    try {
+      message = `Staff member added. ${(await auth.sendSetupEmail(req.db, req.user, created.id)).message}`;
+      email = true;
+    } catch (err) {
+      message = `Staff member added, but the set-up email was not sent: ${err.message}`;
+      email = false;
+    }
+  }
+  res.status(201).json({ message, email, ...created });
+}));
+// Bulk set-up emails to everyone who hasn't set a password yet. { resend: true } also re-sends unexpired links.
+app.post('/api/admin/staff/setup-emails', signedIn, adminOnly, asyncHandler(async (req, res) => {
+  res.json(await auth.sendSetupEmails(req.db, req.user, { resend: Boolean(req.body?.resend) }));
 }));
 app.put('/api/admin/staff/:id', signedIn, adminOnly, asyncHandler(async (req, res) => {
   res.json({ message: 'Staff member updated.', ...(await staff.updateStaff(req.db, req.user, parseId(req.params.id), req.body)) });
@@ -161,6 +180,30 @@ app.post('/api/admin/adjustments', signedIn, adminOnly, asyncHandler(async (req,
 app.delete('/api/admin/adjustments/:id', signedIn, adminOnly, asyncHandler(async (req, res) => {
   await staff.deleteAdjustment(req.db, req.user, parseId(req.params.id));
   res.json({ message: 'Adjustment removed.' });
+}));
+
+// --- AUTOMATION ---
+// Vercel Cron calls this with "Authorization: Bearer $CRON_SECRET" (see vercel.json "crons").
+const secretMatches = (given, expected) => {
+  const a = Buffer.from(String(given || ''));
+  const b = Buffer.from(String(expected || ''));
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+};
+app.get('/api/cron/daily', asyncHandler(async (req, res) => {
+  if (!process.env.CRON_SECRET) throw httpError(503, 'CRON_SECRET is not set, so scheduled automation is disabled.');
+  if (!secretMatches(req.get('authorization'), `Bearer ${process.env.CRON_SECRET}`)) throw httpError(401, 'Unauthorized.');
+  res.json(await automation.runDaily(await getDb()));
+}));
+app.get('/api/admin/automation', signedIn, adminOnly, asyncHandler(async (req, res) => {
+  res.json({ config: automation.config(), runs: await automation.recentRuns(req.db) });
+}));
+// { dry_run: true } previews what would be sent; { weekly_digest: true } sends the digest even if it isn't Monday.
+app.post('/api/admin/automation/run', signedIn, adminOnly, asyncHandler(async (req, res) => {
+  res.json(await automation.runDaily(req.db, {
+    actor: req.user,
+    dryRun: Boolean(req.body?.dry_run),
+    forceDigest: Boolean(req.body?.weekly_digest),
+  }));
 }));
 
 // --- ADMIN: reports ---

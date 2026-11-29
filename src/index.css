@@ -2,31 +2,175 @@
 @tailwind components;
 @tailwind utilities;
 
+/* IXS brand tokens — copied from the IXS Brand Parameters sheet (ixs-web tokens.css).
+   Style components through these names only; never write a raw hex in a component. */
+:root {
+  --site-font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --site-font-display: "Newsreader", "Times New Roman", Times, Georgia, serif;
+  --radius-tile: 0;
+  --radius-pill: 999px;
+  --tile-pad: 1.25rem; /* 20px on phones, 30px from sm up */
+
+  --site-bg: #ffffff;
+  --site-bg-alt: #f4f5f1;
+  --site-surface: #ffffff;
+  --site-surface-alt: #f4f5f1;
+  --site-border: #e3e5df;
+  --site-border-strong: #c3c6bd;
+  --site-text: #111318;
+  --site-text-muted: #5a5f66;
+  --site-primary: #111318;
+  --site-primary-fg: #ffffff;
+  --site-primary-hover: #2a2e35;
+  --site-accent-soft: #eceee8;
+  --site-live: #5f9b00;
+  --site-danger: #c23b3b;
+  --site-warning: #b7791f;
+  --site-info: #2563eb;
+  --site-shadow: 0 1px 2px rgba(17, 19, 24, 0.06), 0 12px 32px rgba(17, 19, 24, 0.08);
+  --site-scrim: rgba(17, 19, 24, 0.4);
+  --site-nav-frost: rgba(255, 255, 255, 0.85);
+  color-scheme: light;
+}
+@media (min-width: 640px) {
+  :root { --tile-pad: 1.875rem; }
+}
+
+/* Dark mode: the ink palette (not a dimmed paper). */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --site-bg: #16171c;
+    --site-bg-alt: #1b1c21;
+    --site-surface: #1c1d24;
+    --site-surface-alt: #212229;
+    --site-border: #2a2b31;
+    --site-border-strong: #45474f;
+    --site-text: #ffffff;
+    --site-text-muted: #b3b3be;
+    --site-primary: #f4f5f7;
+    --site-primary-fg: #16171c;
+    --site-primary-hover: #ffffff;
+    --site-accent-soft: rgba(255, 255, 255, 0.08);
+    --site-live: #c6f25a;
+    --site-danger: #ff8080;
+    --site-warning: #ffaa00;
+    --site-info: #48a1f3;
+    --site-shadow: 0 16px 40px rgba(0, 0, 0, 0.28);
+    --site-scrim: rgba(0, 0, 0, 0.6);
+    --site-nav-frost: rgba(22, 23, 28, 0.85);
+    color-scheme: dark;
+  }
+}
+
+@layer base {
+  body {
+    margin: 0;
+    background: var(--site-bg);
+    color: var(--site-text);
+    font: 16px/1.55 var(--site-font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  h1, h2, h3 { font-family: var(--site-font-display); font-weight: 500; margin: 0; }
+  h1 { font-size: clamp(2rem, 1.2rem + 2.6vw, 3.25rem); line-height: 1.05; }
+  h2 { font-size: 1.625rem; line-height: 1.15; }
+  h3 { font-size: 1.25rem; line-height: 1.3; }
+  :focus-visible { outline: 2px solid var(--site-text); outline-offset: 2px; }
+  a { color: inherit; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--site-border-strong); }
+  a:hover { text-decoration-color: currentColor; }
+  table { font-size: 0.9375rem; }
+  td { font-variant-numeric: tabular-nums; }
+  th {
+    font-size: 0.8125rem; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase;
+    color: var(--site-text-muted);
+  }
+  tbody tr:hover > td { background: var(--site-bg-alt); }
+  input[type='checkbox'] { accent-color: var(--site-text); width: 1rem; height: 1rem; }
+}
+
 @layer components {
-  .input {
-    @apply block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 shadow-sm
-      focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 disabled:bg-slate-100;
-  }
+  .figure { font-family: var(--site-font-display); font-weight: 500; font-size: 2.25rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .eyebrow { font-size: 0.8125rem; line-height: 1.2; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: var(--site-text-muted); }
+
+  /* Form fields: label above, 44px input, strong 1px border, square. */
   .label {
-    @apply mb-1 block text-sm font-medium text-slate-600;
+    display: block; margin-bottom: 0.4rem;
+    font-size: 0.8125rem; line-height: 1.2; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase;
+    color: var(--site-text-muted);
   }
-  .btn {
-    @apply inline-flex items-center justify-center rounded-md px-3 py-2 text-sm font-medium transition
-      focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50;
+  .input {
+    display: block; width: 100%; min-height: 2.75rem; padding: 0.6rem 0.9rem;
+    border: 1px solid var(--site-border-strong); border-radius: var(--radius-tile);
+    background: var(--site-surface); color: var(--site-text); font: inherit; font-size: 1rem;
   }
-  .btn-primary {
-    @apply btn bg-blue-600 text-white hover:bg-blue-700 focus-visible:ring-blue-500;
+  .input:focus { outline: 2px solid var(--site-text); outline-offset: 2px; }
+  .input:disabled { background: var(--site-bg-alt); color: var(--site-text-muted); }
+  .input[aria-invalid='true'] { border-color: var(--site-danger); box-shadow: inset 0 0 0 1px var(--site-danger); }
+  select.input { padding-right: 2.25rem; }
+
+  /* Buttons: pills, 44px (38px small), 15px/600, 1px lift on hover. */
+  .btn, .btn-primary, .btn-secondary, .btn-danger, .btn-success {
+    display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+    min-height: 2.75rem; padding: 0 1.25rem; border: 1px solid transparent; border-radius: var(--radius-pill);
+    font-weight: 600; font-size: 0.9375rem; line-height: 1; white-space: nowrap; cursor: pointer;
+    transition: background-color 0.15s, border-color 0.15s, color 0.15s, transform 0.2s;
   }
-  .btn-secondary {
-    @apply btn border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 focus-visible:ring-slate-400;
+  :is(.btn, .btn-primary, .btn-secondary, .btn-danger, .btn-success):hover:not(:disabled) { transform: translateY(-1px); }
+  :is(.btn, .btn-primary, .btn-secondary, .btn-danger, .btn-success):disabled { cursor: not-allowed; opacity: 0.5; }
+  .btn-primary, .btn-success { background: var(--site-primary); color: var(--site-primary-fg); }
+  :is(.btn-primary, .btn-success):hover:not(:disabled) { background: var(--site-primary-hover); }
+  .btn-secondary { border-color: var(--site-border-strong); color: var(--site-text); background: transparent; }
+  .btn-secondary:hover:not(:disabled) { border-color: var(--site-text); }
+  /* Destructive and approve actions stay monochrome; colour only signals status. */
+  .btn-danger { border-color: var(--site-danger); color: var(--site-danger); background: transparent; }
+  .btn-danger:hover:not(:disabled) { background: var(--site-danger); color: var(--site-primary-fg); }
+  .btn-sm { min-height: 2.375rem; padding: 0 1rem; }
+
+  /* Text-style action inside tables: underlined, never coloured. */
+  .link-btn {
+    color: inherit; background: none; border: 0; padding: 0; cursor: pointer; font: inherit;
+    text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--site-border-strong);
   }
-  .btn-danger {
-    @apply btn bg-red-500 text-white hover:bg-red-600 focus-visible:ring-red-400;
+  .link-btn:hover:not(:disabled) { text-decoration-color: currentColor; }
+  .link-btn:disabled { color: var(--site-text-muted); cursor: not-allowed; }
+  .link-btn.is-danger { color: var(--site-danger); text-decoration-color: currentColor; }
+
+  /* Chips and status: pill, strong border, green border/dot only for live/approved. */
+  .chip {
+    display: inline-flex; align-items: center; gap: 0.45rem; white-space: nowrap;
+    border: 1px solid var(--site-border-strong); border-radius: var(--radius-pill);
+    padding: 0.2rem 0.65rem; font-size: 0.8125rem; line-height: 1.2; color: var(--site-text);
   }
-  .btn-success {
-    @apply btn bg-green-600 text-white hover:bg-green-700 focus-visible:ring-green-500;
+  .chip-live { border-color: var(--site-live); }
+  .chip-live::before, .dot::before { content: ""; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--site-live); flex: none; }
+  .chip-danger { border-color: var(--site-danger); }
+  .chip-danger::before { content: ""; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--site-danger); flex: none; }
+  .chip-warning::before { content: ""; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--site-warning); flex: none; }
+  .chip-muted { color: var(--site-text-muted); }
+  .dot { display: inline-flex; align-items: center; gap: 0.5rem; }
+
+  /* Tiles / cards: surface, 1px border, square, no shadow. */
+  .card, .tile {
+    background: var(--site-surface); border: 1px solid var(--site-border); border-radius: var(--radius-tile);
+    padding: var(--tile-pad);
   }
-  .card {
-    @apply rounded-lg bg-white p-6 shadow;
-  }
+  .card-title { font-family: var(--site-font-display); font-weight: 500; font-size: 1.625rem; line-height: 1.15; color: var(--site-text); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn, .btn-primary, .btn-secondary, .btn-danger, .btn-success { transition: none; }
+  :is(.btn, .btn-primary, .btn-secondary, .btn-danger, .btn-success):hover { transform: none !important; }
+}
+
+/* Ink confirmation panel (always dark, whichever theme is active). */
+.panel-ink {
+  --site-text: #ffffff;
+  --site-text-muted: #b3b3be;
+  --site-border-strong: #45474f;
+  --site-primary: #f4f5f7;
+  --site-primary-fg: #16171c;
+  --site-primary-hover: #ffffff;
+  --site-live: #c6f25a;
+  background: #16171c;
+  color: var(--site-text);
+  padding: var(--tile-pad);
 }

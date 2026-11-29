@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { formatDateTime } from '../lib/dates';
-import { DownloadButton, EmptyState, Modal, Notice, ROLE_LABELS, Spinner, YearSelect } from '../components';
+import { DownloadButton, EmptyState, Modal, Notice, ROLE_LABELS, Spinner, Toast, YearSelect } from '../components';
+import Automation from './Automation';
 
 function entitlementState(value) {
   if (value === undefined) return { mode: 'na', days: '' };
@@ -8,7 +9,7 @@ function entitlementState(value) {
   return { mode: 'days', days: String(value) };
 }
 
-function StaffForm({ api, member, staff, types, currentUserId, onSaved, onClose }) {
+function StaffForm({ api, member, staff, types, currentUserId, emailEnabled, onSaved, onClose }) {
   const creating = !member;
   const [form, setForm] = useState({
     name: member?.name ?? '',
@@ -18,6 +19,7 @@ function StaffForm({ api, member, staff, types, currentUserId, onSaved, onClose 
     manager_id: member?.manager_id ?? '',
     active: member?.active ?? true,
   });
+  const [sendSetup, setSendSetup] = useState(Boolean(emailEnabled));
   const [ents, setEnts] = useState(() => Object.fromEntries(types.map((t) => [t.name, entitlementState(member?.entitlements?.[t.name])])));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -33,12 +35,13 @@ function StaffForm({ api, member, staff, types, currentUserId, onSaved, onClose 
     setBusy(true);
     setError('');
     const entitlements = Object.fromEntries(Object.entries(ents).map(([t, v]) => [t, v.mode === 'days' ? Number(v.days || 0) : v.mode]));
-    const body = { ...form, manager_id: form.manager_id === '' ? null : Number(form.manager_id), entitlements };
+    const body = { ...form, manager_id: form.manager_id === '' ? null : Number(form.manager_id), entitlements, ...(creating && sendSetup ? { send_setup_email: true } : {}) };
     try {
       const data = creating
         ? await api('/admin/staff', { method: 'POST', body })
         : await api(`/admin/staff/${member.id}`, { method: 'PUT', body });
-      onSaved({ type: 'success', message: creating ? `${form.name} added. Next: set a temporary password or send a set-up email.` : data.message });
+      if (creating && sendSetup) onSaved({ type: data.email === false ? 'warning' : 'success', message: data.message });
+      else onSaved({ type: 'success', message: creating ? `${form.name} added. Next: send a set-up email or set a temporary password.` : data.message });
     } catch (err) {
       setError(err.message);
       setBusy(false);
@@ -77,7 +80,7 @@ function StaffForm({ api, member, staff, types, currentUserId, onSaved, onClose 
             </select>
           </div>
           {!creating && (
-            <label className="flex items-center gap-2 self-end pb-2 text-sm text-slate-700">
+            <label className="flex items-center gap-2 self-end pb-2 text-[0.9375rem] text-fg">
               <input type="checkbox" checked={form.active} onChange={set('active')} disabled={isSelf} />
               Account active
             </label>
@@ -85,23 +88,23 @@ function StaffForm({ api, member, staff, types, currentUserId, onSaved, onClose 
         </div>
 
         <div>
-          <h4 className="mb-2 text-sm font-semibold text-slate-700">Leave entitlements (days per calendar year)</h4>
-          <div className="divide-y rounded-md border">
+          <div className="label mb-2">Leave entitlements (days per calendar year)</div>
+          <div className="divide-y border">
             {types.map((t) => {
               const v = ents[t.name];
               const blocked = t.location_only && form.location && form.location !== t.location_only;
               return (
                 <div key={t.name} className="flex flex-wrap items-center gap-2 px-3 py-2">
-                  <span className="min-w-[9rem] flex-1 text-sm text-slate-700">
+                  <span className="min-w-[9rem] flex-1 text-[0.9375rem] text-fg">
                     {t.name}
-                    {t.location_only && <span className={`ml-1 text-xs ${blocked ? 'text-amber-600' : 'text-slate-400'}`}>({t.location_only} only{blocked ? ' — hidden for this location' : ''})</span>}
+                    {t.location_only && <span className={`ml-1 text-[0.8125rem] ${blocked ? 'text-warning' : 'text-muted'}`}>({t.location_only} only{blocked ? ' — hidden for this location' : ''})</span>}
                   </span>
-                  <select aria-label={`${t.name} entitlement`} className="input w-36 py-1.5" value={v.mode} onChange={(e) => setEnt(t.name, { mode: e.target.value })}>
+                  <select aria-label={`${t.name} entitlement`} className="input w-36" value={v.mode} onChange={(e) => setEnt(t.name, { mode: e.target.value })}>
                     <option value="days">Days</option>
                     <option value="unlimited">Unlimited</option>
                     <option value="na">N/A</option>
                   </select>
-                  <input aria-label={`${t.name} days`} type="number" min="0" max="366" className="input w-20 py-1.5" value={v.days}
+                  <input aria-label={`${t.name} days`} type="number" min="0" max="366" className="input w-24" value={v.days}
                     onChange={(e) => setEnt(t.name, { days: e.target.value })} disabled={v.mode !== 'days'} required={v.mode === 'days'} />
                 </div>
               );
@@ -109,9 +112,15 @@ function StaffForm({ api, member, staff, types, currentUserId, onSaved, onClose 
           </div>
         </div>
 
-        <div className="flex justify-end gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-3">
+          {creating && emailEnabled && (
+            <label className="mr-auto flex items-center gap-2 text-[0.9375rem]">
+              <input type="checkbox" checked={sendSetup} onChange={(e) => setSendSetup(e.target.checked)} />
+              Email a password set-up link now
+            </label>
+          )}
           <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
-          <button type="submit" className="btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
+          <button type="submit" className="btn-primary" disabled={busy}>{busy ? 'Saving…' : creating && sendSetup && emailEnabled ? 'Save and send' : 'Save'}</button>
         </div>
       </form>
     </Modal>
@@ -156,8 +165,8 @@ function AdjustmentsModal({ api, member, types, baseYear, onClose, onChanged }) 
 
   return (
     <Modal title={`Adjust balances — ${member.name}`} onClose={onClose} wide>
-      <div className="space-y-4">
-        <p className="text-sm text-slate-500">
+      <div className="space-y-5">
+        <p className="text-[0.9375rem] text-muted">
           Use a negative number to deduct days (e.g. <b>-4</b> for leave taken before the portal went live) or a positive number to add days.
         </p>
         <Notice notice={notice} onDismiss={() => setNotice(null)} />
@@ -185,16 +194,16 @@ function AdjustmentsModal({ api, member, types, baseYear, onClose, onChanged }) 
           </div>
         </form>
         {!rows ? <Spinner /> : rows.length === 0 ? <EmptyState>No adjustments for {year}.</EmptyState> : (
-          <table className="w-full text-left text-sm">
-            <thead><tr className="border-b text-slate-500"><th className="pb-2">Leave type</th><th className="pb-2">Days</th><th className="pb-2">Reason</th><th className="pb-2">By</th><th /></tr></thead>
+          <table className="w-full text-left text-[0.9375rem]">
+            <thead><tr className="border-b"><th className="py-2.5 pr-3">Leave type</th><th className="py-2.5 pr-3">Days</th><th className="py-2.5 pr-3">Reason</th><th className="py-2.5 pr-3">By</th><th /></tr></thead>
             <tbody className="divide-y">
               {rows.map((a) => (
                 <tr key={a.id}>
                   <td className="py-2">{a.leave_type}</td>
-                  <td className={`py-2 font-medium ${a.days < 0 ? 'text-red-600' : 'text-green-700'}`}>{a.days > 0 ? '+' : ''}{a.days}</td>
-                  <td className="py-2 text-slate-600">{a.reason}</td>
-                  <td className="py-2 text-xs text-slate-400">{a.created_by_name}<br />{formatDateTime(a.created_at)}</td>
-                  <td className="py-2 text-right"><button type="button" className="text-xs text-red-600 hover:underline" onClick={() => remove(a.id)}>Remove</button></td>
+                  <td className={`py-2 font-medium ${a.days < 0 ? 'text-danger' : 'text-fg'}`}>{a.days > 0 ? '+' : ''}{a.days}</td>
+                  <td className="py-2 text-muted">{a.reason}</td>
+                  <td className="py-2 text-[0.8125rem] text-muted">{a.created_by_name}<br />{formatDateTime(a.created_at)}</td>
+                  <td className="py-2 text-right"><button type="button" className="text-[0.8125rem] link-btn is-danger" onClick={() => remove(a.id)}>Remove</button></td>
                 </tr>
               ))}
             </tbody>
@@ -209,10 +218,10 @@ function TempPasswordModal({ result, onClose }) {
   const [copied, setCopied] = useState(false);
   return (
     <Modal title="Temporary password" onClose={onClose}>
-      <div className="space-y-4">
-        <p className="text-sm text-slate-600">Share this with <b>{result.name}</b> privately (in person or a direct message). They will be asked to choose their own password when they first sign in. It won't be shown again.</p>
+      <div className="space-y-5">
+        <p className="text-[0.9375rem] text-muted">Share this with <b>{result.name}</b> privately (in person or a direct message). They will be asked to choose their own password when they first sign in. It won't be shown again.</p>
         <div className="flex items-center gap-2">
-          <code className="flex-1 rounded-md bg-slate-100 px-3 py-2 text-lg tracking-wide text-slate-800" data-testid="temp-password">{result.password}</code>
+          <code className="flex-1 border border-line bg-alt px-3 py-2.5 text-[1.125rem] tracking-wide text-fg" data-testid="temp-password">{result.password}</code>
           <button type="button" className="btn-secondary" onClick={async () => { try { await navigator.clipboard.writeText(result.password); setCopied(true); } catch { /* clipboard blocked */ } }}>
             {copied ? 'Copied' : 'Copy'}
           </button>
@@ -223,12 +232,13 @@ function TempPasswordModal({ result, onClose }) {
   );
 }
 
+// Sign-in state as IXS chips: green border + dot only for Active.
 function accessLabel(s) {
-  if (!s.active) return { text: 'Inactive', cls: 'bg-slate-100 text-slate-500' };
-  if (s.locked) return { text: 'Locked (15 min)', cls: 'bg-red-100 text-red-700' };
-  if (!s.has_password) return { text: 'No password yet', cls: 'bg-amber-100 text-amber-800' };
-  if (s.must_change_password) return { text: 'Temp password', cls: 'bg-blue-100 text-blue-700' };
-  return { text: 'Active', cls: 'bg-green-100 text-green-700' };
+  if (!s.active) return { text: 'Inactive', cls: 'chip chip-muted' };
+  if (s.locked) return { text: 'Locked (15 min)', cls: 'chip chip-danger' };
+  if (!s.has_password) return { text: 'Not set up', cls: 'chip chip-warning' };
+  if (s.must_change_password) return { text: 'Temp password', cls: 'chip' };
+  return { text: 'Active', cls: 'chip chip-live' };
 }
 
 export default function Staff({ api, user, baseYear, emailEnabled }) {
@@ -238,6 +248,7 @@ export default function Staff({ api, user, baseYear, emailEnabled }) {
   const [editing, setEditing] = useState(null); // null | 'new' | member
   const [adjusting, setAdjusting] = useState(null);
   const [tempResult, setTempResult] = useState(null);
+  const [busy, setBusy] = useState(null); // e.g. "12:setup" while that action runs
 
   const load = useCallback(async () => {
     try {
@@ -250,7 +261,8 @@ export default function Staff({ api, user, baseYear, emailEnabled }) {
   }, [api]);
   useEffect(() => { load(); }, [load]);
 
-  const act = async (fn, okMessage) => {
+  const act = async (fn, okMessage, busyKey = null) => {
+    setBusy(busyKey);
     try {
       const data = await fn();
       if (okMessage !== false) setNotice({ type: 'success', message: data?.message || okMessage });
@@ -259,15 +271,22 @@ export default function Staff({ api, user, baseYear, emailEnabled }) {
     } catch (err) {
       setNotice({ type: 'error', message: err.message });
       return null;
+    } finally {
+      setBusy(null);
     }
   };
 
   const tempPassword = async (s) => {
     if (s.has_password && !window.confirm(`Replace ${s.name}'s password with a temporary one? They will be signed out.`)) return;
-    const data = await act(() => api(`/admin/staff/${s.id}/temp-password`, { method: 'POST' }), false);
+    const data = await act(() => api(`/admin/staff/${s.id}/temp-password`, { method: 'POST' }), false, `${s.id}:temp`);
     if (data) setTempResult({ name: s.name, password: data.password });
   };
-  const setupEmail = (s) => act(() => api(`/admin/staff/${s.id}/setup-email`, { method: 'POST' }));
+  const notSetUp = staff?.filter((s) => s.active && !s.has_password).length ?? 0;
+  const bulkSetup = () => {
+    if (!window.confirm(`Email a password set-up link to everyone who hasn't set a password yet (${notSetUp})? People who already have a valid link are skipped.`)) return;
+    act(() => api('/admin/staff/setup-emails', { method: 'POST' }), undefined, 'bulk');
+  };
+  const setupEmail = (s) => act(() => api(`/admin/staff/${s.id}/setup-email`, { method: 'POST' }), undefined, `${s.id}:setup`);
   const toggleActive = (s) => {
     if (s.active && !window.confirm(`Deactivate ${s.name}? They will be signed out and unable to sign in. Their leave history is kept.`)) return;
     act(() => api(`/admin/staff/${s.id}`, { method: 'PUT', body: { active: !s.active } }), s.active ? 'Account deactivated.' : 'Account reactivated.');
@@ -278,30 +297,38 @@ export default function Staff({ api, user, baseYear, emailEnabled }) {
   };
 
   return (
+    <div className="space-y-6">
     <section className="card">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h3 className="text-lg font-semibold text-slate-700">Staff, roles &amp; entitlements</h3>
-          <p className="text-xs text-slate-400">{staff ? `${staff.filter((s) => s.active).length} active` : ''}</p>
+          <h2 className="card-title">Staff, roles &amp; entitlements</h2>
+          <p className="mt-1 text-[0.9375rem] text-muted">
+            {staff ? `${staff.filter((s) => s.active).length} active${notSetUp ? ` · ${notSetUp} not set up yet` : ''}` : ''}
+          </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <DownloadButton api={api} path="/export/staff.csv" onError={(m) => setNotice({ type: 'error', message: m })}>Export</DownloadButton>
-          <button type="button" className="btn-primary px-2.5 py-1.5 text-xs" onClick={() => setEditing('new')} disabled={!types}>+ Add staff member</button>
+          {emailEnabled && notSetUp > 0 && (
+            <button type="button" className="btn-secondary btn-sm" onClick={bulkSetup} disabled={Boolean(busy)}>
+              {busy === 'bulk' ? 'Sending…' : `Send set-up emails (${notSetUp})`}
+            </button>
+          )}
+          <button type="button" className="btn-primary btn-sm" onClick={() => setEditing('new')} disabled={!types}>+ Add staff member</button>
         </div>
       </div>
-      <div className="mb-3"><Notice notice={notice} onDismiss={() => setNotice(null)} /></div>
+      <Toast notice={notice} onDismiss={() => setNotice(null)} />
 
       {!staff || !types ? <Spinner /> : (
-        <div className="relative -mx-6 overflow-x-auto px-6">
-          <table className="w-full min-w-[880px] border-collapse text-left text-sm">
+        <div className="relative -mx-[var(--tile-pad)] overflow-x-auto px-[var(--tile-pad)]">
+          <table className="w-full min-w-[880px] border-collapse text-left">
             <thead>
-              <tr className="border-b text-slate-500">
-                <th className="pb-2 pr-3 font-medium">Name</th>
-                <th className="pb-2 pr-3 font-medium">Location</th>
-                <th className="pb-2 pr-3 font-medium">Role</th>
-                <th className="pb-2 pr-3 font-medium">Line manager</th>
-                <th className="pb-2 pr-3 font-medium">Sign-in</th>
-                <th className="pb-2 font-medium">Actions</th>
+              <tr className="border-b">
+                <th className="py-2.5 pr-3">Name</th>
+                <th className="py-2.5 pr-3">Location</th>
+                <th className="py-2.5 pr-3">Role</th>
+                <th className="py-2.5 pr-3">Line manager</th>
+                <th className="py-2.5 pr-3">Sign-in</th>
+                <th className="py-2.5">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y">
@@ -309,19 +336,27 @@ export default function Staff({ api, user, baseYear, emailEnabled }) {
                 const access = accessLabel(s);
                 return (
                   <tr key={s.id} className={s.active ? '' : 'opacity-60'}>
-                    <td className="py-2.5 pr-3"><div className="font-medium text-slate-800">{s.name}</div><div className="text-xs text-slate-400">{s.email}</div></td>
-                    <td className="py-2.5 pr-3">{s.location}</td>
-                    <td className="py-2.5 pr-3">{ROLE_LABELS[s.role]}</td>
-                    <td className="py-2.5 pr-3 text-slate-600">{s.manager_name || '—'}</td>
-                    <td className="py-2.5 pr-3"><span className={`rounded px-2 py-0.5 text-xs ${access.cls}`}>{access.text}</span></td>
-                    <td className="py-2.5">
-                      <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
-                        <button type="button" className="text-blue-600 hover:underline" onClick={() => setEditing(s)}>Edit</button>
-                        <button type="button" className="text-blue-600 hover:underline" onClick={() => setAdjusting(s)}>Adjust balance</button>
-                        {s.active && <button type="button" className="text-blue-600 hover:underline" onClick={() => tempPassword(s)}>Temp password</button>}
-                        {s.active && emailEnabled && <button type="button" className="text-blue-600 hover:underline" onClick={() => setupEmail(s)}>Send set-up email</button>}
-                        {s.id !== user.id && <button type="button" className="text-slate-500 hover:underline" onClick={() => toggleActive(s)}>{s.active ? 'Deactivate' : 'Reactivate'}</button>}
-                        {s.id !== user.id && s.request_count === 0 && <button type="button" className="text-red-600 hover:underline" onClick={() => remove(s)}>Delete</button>}
+                    <td className="py-3 pr-3 align-top"><div className="font-medium text-fg">{s.name}</div><div className="text-[0.8125rem] text-muted">{s.email}</div></td>
+                    <td className="py-3 pr-3 align-top">{s.location}</td>
+                    <td className="py-3 pr-3 align-top">{ROLE_LABELS[s.role]}</td>
+                    <td className="py-3 pr-3 align-top text-muted">{s.manager_name || '—'}</td>
+                    <td className="py-3 pr-3 align-top"><span className={access.cls}>{access.text}</span></td>
+                    <td className="py-3 align-top">
+                      <div className="flex flex-wrap gap-x-3 gap-y-1 text-[0.9375rem]">
+                        <button type="button" className="link-btn" onClick={() => setEditing(s)}>Edit</button>
+                        <button type="button" className="link-btn" onClick={() => setAdjusting(s)}>Adjust balance</button>
+                        {s.active && (
+                          <button type="button" className="link-btn" disabled={Boolean(busy)} onClick={() => tempPassword(s)}>
+                            {busy === `${s.id}:temp` ? 'Generating…' : 'Temp password'}
+                          </button>
+                        )}
+                        {s.active && emailEnabled && (
+                          <button type="button" className="link-btn" disabled={Boolean(busy)} onClick={() => setupEmail(s)}>
+                            {busy === `${s.id}:setup` ? 'Sending…' : 'Send set-up email'}
+                          </button>
+                        )}
+                        {s.id !== user.id && <button type="button" className="link-btn" onClick={() => toggleActive(s)}>{s.active ? 'Deactivate' : 'Reactivate'}</button>}
+                        {s.id !== user.id && s.request_count === 0 && <button type="button" className="link-btn is-danger" onClick={() => remove(s)}>Delete</button>}
                       </div>
                     </td>
                   </tr>
@@ -333,7 +368,7 @@ export default function Staff({ api, user, baseYear, emailEnabled }) {
       )}
 
       {editing && types && (
-        <StaffForm api={api} member={editing === 'new' ? null : editing} staff={staff} types={types} currentUserId={user.id}
+        <StaffForm api={api} member={editing === 'new' ? null : editing} staff={staff} types={types} currentUserId={user.id} emailEnabled={emailEnabled}
           onClose={() => setEditing(null)} onSaved={(n) => { setEditing(null); setNotice(n); load(); }} />
       )}
       {adjusting && types && (
@@ -341,5 +376,7 @@ export default function Staff({ api, user, baseYear, emailEnabled }) {
       )}
       {tempResult && <TempPasswordModal result={tempResult} onClose={() => setTempResult(null)} />}
     </section>
+    <Automation api={api} emailEnabled={emailEnabled} />
+    </div>
   );
 }

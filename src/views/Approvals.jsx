@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { formatRange } from '../lib/dates';
-import { Modal, Notice, RequestTable, leaveLabel, resultNotice, usePolling } from '../components';
+import { Modal, RequestTable, Toast, leaveLabel, resultNotice, usePolling } from '../components';
 
 const FILTERS = ['Pending', 'Approved', 'Rejected', 'All'];
 
@@ -11,17 +11,17 @@ function DecisionModal({ request, status, onConfirm, onClose }) {
   return (
     <Modal title={`${approve ? 'Approve' : 'Reject'} leave request`} onClose={onClose}>
       <form
-        className="space-y-4"
+        className="space-y-5"
         onSubmit={async (e) => { e.preventDefault(); setBusy(true); await onConfirm(note); setBusy(false); }}
       >
-        <div className="rounded-md bg-slate-50 p-3 text-sm text-slate-700">
+        <div className="border border-line bg-alt p-4 text-[0.9375rem] text-fg">
           <div className="font-medium">{request.employee_name}</div>
           <div>{leaveLabel(request)}</div>
           <div>{formatRange(request.start_date, request.end_date)} · {request.total_days} working day{request.total_days === 1 ? '' : 's'}</div>
-          {request.reason && <div className="mt-1 text-slate-500">“{request.reason}”</div>}
+          {request.reason && <div className="mt-1 text-muted">“{request.reason}”</div>}
         </div>
         <div>
-          <label className="label" htmlFor="decision-note">Comment for {request.employee_name.split(' ')[0]} <span className="font-normal text-slate-400">(optional)</span></label>
+          <label className="label" htmlFor="decision-note">Comment for {request.employee_name.split(' ')[0]} <span className="font-normal text-muted">(optional)</span></label>
           <textarea id="decision-note" className="input" rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
         </div>
         <div className="flex justify-end gap-2">
@@ -78,21 +78,21 @@ export default function Approvals({ api, user, highlightId, onPendingCount }) {
 
   return (
     <section className="card">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h3 className="text-lg font-semibold text-slate-700">{isAdmin ? 'All leave requests' : 'Requests from my team'}</h3>
-          {isAdmin && <p className="text-xs text-slate-400">Line managers approve first. As HR you can step in for any request except your own.</p>}
+          <h2 className="card-title">{isAdmin ? 'All leave requests' : 'Requests from my team'}</h2>
+          {isAdmin && <p className="mt-1 text-[0.9375rem] text-muted">Line managers approve first. As HR you can step in for any request except your own.</p>}
         </div>
-        <div className="inline-flex rounded-md border border-slate-200 p-0.5 text-sm" role="tablist" aria-label="Filter requests">
+        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Filter requests">
           {FILTERS.map((f) => (
             <button key={f} type="button" role="tab" aria-selected={filter === f} onClick={() => setFilter(f)}
-              className={`rounded px-3 py-1 ${filter === f ? 'bg-slate-800 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>
+              className={`chip cursor-pointer ${filter === f ? 'border-fg font-semibold' : 'text-muted hover:border-fg'}`}>
               {f}
             </button>
           ))}
         </div>
       </div>
-      <div className="mb-3"><Notice notice={notice} onDismiss={() => setNotice(null)} /></div>
+      <Toast notice={notice} onDismiss={() => setNotice(null)} />
       <RequestTable
         rows={visible}
         showEmployee
@@ -101,8 +101,8 @@ export default function Approvals({ api, user, highlightId, onPendingCount }) {
         empty={filter === 'Pending' ? 'Nothing waiting for approval.' : 'No requests to show.'}
         actions={(r) => r.status === 'Pending' && (
           <span className="space-x-1.5">
-            <button type="button" className="btn-success px-2 py-1 text-xs" onClick={() => setDecision({ request: r, status: 'Approved' })}>Approve</button>
-            <button type="button" className="btn-danger px-2 py-1 text-xs" onClick={() => setDecision({ request: r, status: 'Rejected' })}>Reject</button>
+            <button type="button" className="btn-primary btn-sm" onClick={() => setDecision({ request: r, status: 'Approved' })}>Approve</button>
+            <button type="button" className="btn-secondary btn-sm" onClick={() => setDecision({ request: r, status: 'Rejected' })}>Reject</button>
           </span>
         )}
       />

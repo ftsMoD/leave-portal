@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { BalanceMatrix, Notice, YearSelect } from '../components';
+import { BalanceMatrix, Toast, YearSelect } from '../components';
 
 export default function MyTeam({ api, baseYear }) {
   const [year, setYear] = useState(baseYear);
@@ -21,14 +21,14 @@ export default function MyTeam({ api, baseYear }) {
 
   return (
     <section className="card">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h3 className="text-lg font-semibold text-slate-700">My direct reports</h3>
-          <p className="text-xs text-slate-400">Days available / entitlement for {year}. Hover a cell for the breakdown.</p>
+          <h2 className="card-title">My direct reports</h2>
+          <p className="mt-1 text-[0.9375rem] text-muted">Days available / entitlement for {year}. Hover a cell for the breakdown.</p>
         </div>
         <YearSelect value={year} onChange={setYear} baseYear={baseYear} id="team-year" />
       </div>
-      <Notice notice={notice} onDismiss={() => setNotice(null)} />
+      <Toast notice={notice} onDismiss={() => setNotice(null)} />
       <BalanceMatrix people={people} types={types} />
     </section>
   );

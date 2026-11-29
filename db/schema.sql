@@ -87,3 +87,14 @@ CREATE INDEX IF NOT EXISTS leave_requests_status_idx  ON leave_requests (status)
 CREATE INDEX IF NOT EXISTS leave_requests_dates_idx   ON leave_requests (start_date, end_date);
 CREATE INDEX IF NOT EXISTS adjustments_user_year_idx  ON balance_adjustments (user_id, year);
 CREATE INDEX IF NOT EXISTS audit_log_created_idx      ON audit_log (created_at DESC);
+
+-- Automation (reminders, escalations, digests). Also created on first run, so existing databases need no migration.
+CREATE TABLE IF NOT EXISTS email_log (
+  id         SERIAL PRIMARY KEY,
+  kind       TEXT NOT NULL,          -- reminder | escalation | setup_reminder | weekly_digest
+  ref        TEXT NOT NULL,          -- request id, user id or week start
+  recipient  TEXT NOT NULL,
+  sent_on    DATE NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (kind, ref, recipient, sent_on)
+);

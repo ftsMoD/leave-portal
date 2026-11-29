@@ -3,28 +3,53 @@ import { formatRange } from './lib/dates';
 
 export const ROLE_LABELS = { user: 'User', approver: 'Approver', admin: 'Administrator' };
 
+// IXS status rule: colour only as a dot or chip border, never a coloured fill.
 const STATUS_STYLES = {
-  Approved: 'bg-green-100 text-green-700',
-  Rejected: 'bg-red-100 text-red-700',
-  Cancelled: 'bg-slate-100 text-slate-500',
-  Pending: 'bg-yellow-100 text-yellow-800',
+  Approved: 'chip chip-live',
+  Rejected: 'chip chip-danger',
+  Cancelled: 'chip chip-muted',
+  Pending: 'chip chip-warning',
 };
 
 export function StatusBadge({ status }) {
-  return <span className={`inline-block rounded px-2 py-0.5 text-xs font-medium ${STATUS_STYLES[status] || STATUS_STYLES.Pending}`}>{status}</span>;
+  return <span className={STATUS_STYLES[status] || STATUS_STYLES.Pending}>{status}</span>;
 }
 
+const TONE_VAR = { error: '--site-danger', warning: '--site-warning', success: '--site-live', info: '--site-info' };
+
+// Surface panel; status colour lives only in the dot and the left rule.
 export function Notice({ notice, onDismiss }) {
   if (!notice) return null;
-  const tone = {
-    error: 'border-red-200 bg-red-50 text-red-700',
-    warning: 'border-amber-200 bg-amber-50 text-amber-800',
-    success: 'border-green-200 bg-green-50 text-green-700',
-  }[notice.type] || 'border-slate-200 bg-slate-50 text-slate-700';
+  const tone = `var(${TONE_VAR[notice.type] || '--site-border-strong'})`;
   return (
-    <div role={notice.type === 'error' ? 'alert' : 'status'} className={`flex items-start justify-between gap-3 rounded-md border px-3 py-2 text-sm ${tone}`}>
-      <span>{notice.message}</span>
-      {onDismiss && <button type="button" onClick={onDismiss} className="shrink-0 opacity-60 hover:opacity-100" aria-label="Dismiss">✕</button>}
+    <div
+      role={notice.type === 'error' ? 'alert' : 'status'}
+      className="flex items-start justify-between gap-3 border border-line bg-surface px-4 py-3 text-[0.9375rem] text-fg"
+      style={{ borderLeft: `3px solid ${tone}` }}
+    >
+      <span className="flex items-start gap-2.5">
+        <span aria-hidden="true" className="mt-[0.5rem] h-2 w-2 flex-none rounded-full" style={{ background: tone }} />
+        <span>{notice.message}</span>
+      </span>
+      {onDismiss && <button type="button" onClick={onDismiss} className="shrink-0 text-muted hover:text-fg" aria-label="Dismiss">✕</button>}
+    </div>
+  );
+}
+
+// Floating result message, visible wherever the user has scrolled.
+// Success/warning messages fade after 7s; errors stay until dismissed.
+export function Toast({ notice, onDismiss }) {
+  const dismiss = useRef(onDismiss);
+  dismiss.current = onDismiss;
+  useEffect(() => {
+    if (!notice || notice.type === 'error') return undefined;
+    const t = setTimeout(() => dismiss.current?.(), 7000);
+    return () => clearTimeout(t);
+  }, [notice]);
+  if (!notice) return null;
+  return (
+    <div className="fixed inset-x-4 bottom-4 z-40 shadow-lg sm:left-auto sm:right-6 sm:w-[26rem]">
+      <Notice notice={notice} onDismiss={onDismiss} />
     </div>
   );
 }
@@ -36,8 +61,32 @@ export function resultNotice(data, fallback) {
   return { type: 'success', message };
 }
 
-export const EmptyState = ({ children }) => <p className="py-6 text-center text-sm text-slate-400">{children}</p>;
-export const Spinner = () => <p className="py-6 text-center text-sm text-slate-400">Loading…</p>;
+// Text wordmark. Swap in the official IXS SVG (ask Ray) at public/ixs-logo.svg when available.
+export function Wordmark() {
+  return (
+    <span className="inline-flex items-baseline gap-3">
+      <span className="font-serif text-[1.625rem] font-medium leading-none tracking-tight">IXS</span>
+      <span className="eyebrow">Leave Portal</span>
+    </span>
+  );
+}
+
+export const EmptyState = ({ children }) => <p className="py-8 text-center text-[0.9375rem] text-muted">{children}</p>;
+export const Spinner = () => <p className="py-8 text-center text-[0.9375rem] text-muted">Loading…</p>;
+
+// Section heading inside a card: serif title with an optional label above and muted note below.
+export function SectionHead({ eyebrow, title, note, children }) {
+  return (
+    <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+      <div>
+        {eyebrow && <div className="eyebrow mb-2">{eyebrow}</div>}
+        <h2 className="text-fg">{title}</h2>
+        {note && <p className="mt-1 text-[0.9375rem] text-muted">{note}</p>}
+      </div>
+      {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
+    </div>
+  );
+}
 
 export function Modal({ title, onClose, children, wide = false }) {
   const ref = useRef(null);
@@ -48,18 +97,18 @@ export function Modal({ title, onClose, children, wide = false }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
   return (
-    <div className="fixed inset-0 z-30 flex items-start justify-center overflow-y-auto bg-slate-900/40 p-4 sm:items-center" onMouseDown={onClose}>
+    <div className="fixed inset-0 z-30 flex items-start justify-center overflow-y-auto bg-scrim p-4 sm:items-center" onMouseDown={onClose}>
       <div
         ref={ref}
         role="dialog"
         aria-modal="true"
         aria-label={title}
         onMouseDown={(e) => e.stopPropagation()}
-        className={`my-8 w-full ${wide ? 'max-w-2xl' : 'max-w-md'} rounded-lg bg-white p-6 shadow-lg`}
+        className={`tile my-8 w-full ${wide ? 'max-w-2xl' : 'max-w-md'} shadow-lg`}
       >
-        <div className="mb-4 flex items-start justify-between gap-4">
-          <h2 className="text-lg font-semibold text-slate-800">{title}</h2>
-          <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-700" aria-label="Close">✕</button>
+        <div className="mb-5 flex items-start justify-between gap-4">
+          <h2 className="text-fg">{title}</h2>
+          <button type="button" onClick={onClose} className="pt-1 text-muted hover:text-fg" aria-label="Close">✕</button>
         </div>
         {children}
       </div>
@@ -70,7 +119,7 @@ export function Modal({ title, onClose, children, wide = false }) {
 export function YearSelect({ value, onChange, baseYear, id = 'year' }) {
   const years = [baseYear - 1, baseYear, baseYear + 1];
   return (
-    <select id={id} aria-label="Year" className="input w-auto py-1.5" value={value} onChange={(e) => onChange(Number(e.target.value))}>
+    <select id={id} aria-label="Year" className="input w-auto" value={value} onChange={(e) => onChange(Number(e.target.value))}>
       {years.map((y) => <option key={y} value={y}>{y}</option>)}
     </select>
   );
@@ -81,54 +130,57 @@ export function DownloadButton({ api, path, children, onError }) {
   return (
     <button
       type="button"
-      className="btn-secondary px-2.5 py-1.5 text-xs"
+      className="btn-secondary btn-sm"
       disabled={busy}
       onClick={async () => {
         setBusy(true);
         try { await api.download(path); } catch (err) { onError?.(err.message); } finally { setBusy(false); }
       }}
     >
-      {busy ? 'Preparing…' : `⬇ ${children}`}
+      {busy ? 'Preparing…' : `${children} CSV`}
     </button>
   );
 }
 
 export const leaveLabel = (r) => (r.details ? `${r.leave_type} — ${r.details}` : r.leave_type);
 
+const TH = 'py-2.5 pr-3';
+const TD = 'py-3 pr-3 align-top';
+
 export function RequestTable({ rows, showEmployee = false, showManager = false, highlightId, actions, empty = 'No requests to show.' }) {
   if (!rows) return <Spinner />;
   if (!rows.length) return <EmptyState>{empty}</EmptyState>;
   return (
-    <div className="relative -mx-6 overflow-x-auto px-6">
-      <table className="w-full min-w-[720px] border-collapse text-left text-sm">
+    <div className="relative -mx-[var(--tile-pad)] overflow-x-auto px-[var(--tile-pad)]">
+      <table className="w-full min-w-[720px] border-collapse text-left">
         <thead>
-          <tr className="border-b text-slate-500">
-            {showEmployee && <th className="pb-2 pr-3 font-medium">Employee</th>}
-            {showManager && <th className="pb-2 pr-3 font-medium">Line manager</th>}
-            <th className="pb-2 pr-3 font-medium">Leave</th>
-            <th className="pb-2 pr-3 font-medium">Dates</th>
-            <th className="pb-2 pr-3 font-medium">Days</th>
-            <th className="pb-2 pr-3 font-medium">Reason</th>
-            <th className="pb-2 pr-3 font-medium">Status</th>
-            {actions && <th className="pb-2 font-medium"><span className="sr-only">Actions</span></th>}
+          <tr className="border-b">
+            {showEmployee && <th className={TH}>Employee</th>}
+            {showManager && <th className={TH}>Line manager</th>}
+            <th className={TH}>Leave</th>
+            <th className={TH}>Dates</th>
+            <th className={TH}>Days</th>
+            <th className={TH}>Reason</th>
+            <th className={TH}>Status</th>
+            {actions && <th className="py-2.5"><span className="sr-only">Actions</span></th>}
           </tr>
         </thead>
         <tbody className="divide-y">
           {rows.map((r) => (
-            <tr key={r.id} id={`request-${r.id}`} className={highlightId === r.id ? 'bg-blue-50 ring-2 ring-inset ring-blue-300' : ''}>
-              {showEmployee && <td className="py-2.5 pr-3 font-medium text-slate-800">{r.employee_name}</td>}
-              {showManager && <td className="py-2.5 pr-3 text-slate-500">{r.line_manager_name || '—'}</td>}
-              <td className="py-2.5 pr-3">{leaveLabel(r)}</td>
-              <td className="whitespace-nowrap py-2.5 pr-3">{formatRange(r.start_date, r.end_date)}</td>
-              <td className="py-2.5 pr-3">{r.total_days}</td>
-              <td className="max-w-[14rem] truncate py-2.5 pr-3 text-slate-500" title={r.reason}>{r.reason || '—'}</td>
-              <td className="py-2.5 pr-3">
+            <tr key={r.id} id={`request-${r.id}`} className={highlightId === r.id ? 'bg-soft outline outline-2 -outline-offset-2 outline-fg' : ''}>
+              {showEmployee && <td className={`${TD} font-medium text-fg`}>{r.employee_name}</td>}
+              {showManager && <td className={`${TD} text-muted`}>{r.line_manager_name || '—'}</td>}
+              <td className={TD}>{leaveLabel(r)}</td>
+              <td className={`${TD} whitespace-nowrap`}>{formatRange(r.start_date, r.end_date)}</td>
+              <td className={TD}>{r.total_days}</td>
+              <td className={`${TD} max-w-[14rem] truncate text-muted`} title={r.reason}>{r.reason || '—'}</td>
+              <td className={TD}>
                 <StatusBadge status={r.status} />
                 {r.decided_by_name && ['Approved', 'Rejected'].includes(r.status) && (
-                  <span className="ml-1.5 text-xs text-slate-400" title={r.decision_note || undefined}>by {r.decided_by_name}</span>
+                  <div className="mt-1 text-[0.8125rem] text-muted" title={r.decision_note || undefined}>by {r.decided_by_name}</div>
                 )}
               </td>
-              {actions && <td className="whitespace-nowrap py-2.5 text-right">{actions(r)}</td>}
+              {actions && <td className="whitespace-nowrap py-3 text-right align-top">{actions(r)}</td>}
             </tr>
           ))}
         </tbody>
@@ -137,32 +189,33 @@ export function RequestTable({ rows, showEmployee = false, showManager = false, 
   );
 }
 
-// Balance cards for one person.
+// Balance tiles for one person: label on top, serif figure, muted supporting text.
 export function BalanceCards({ balances }) {
   if (!balances) return <Spinner />;
   if (!balances.length) return <EmptyState>No leave entitlements set up yet. Contact HR.</EmptyState>;
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+    <div className="grid grid-cols-1 gap-px border border-line bg-line sm:grid-cols-2">
       {balances.map((b) => {
         const total = b.unlimited ? 0 : Math.max(b.entitlement + b.adjustment, 0);
         const pct = (n) => (total > 0 ? `${Math.min((n / total) * 100, 100)}%` : '0%');
         return (
-          <div key={b.leave_type} className="rounded-lg border border-blue-100 bg-blue-50 p-3.5">
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="font-medium text-blue-900">{b.leave_type}</span>
-              {b.unlimited ? (
-                <span className="text-sm text-blue-700">Unlimited</span>
-              ) : (
-                <span className="text-sm text-blue-700"><b className="text-lg">{b.available}</b> of {total} left</span>
-              )}
-            </div>
-            {!b.unlimited && (
-              <div className="mt-2 flex h-1.5 overflow-hidden rounded-full bg-white" aria-hidden="true">
-                <div className="bg-blue-700" style={{ width: pct(b.used) }} />
-                <div className="bg-blue-300" style={{ width: pct(b.pending) }} />
+          <div key={b.leave_type} className="bg-surface p-[var(--tile-pad)]">
+            <div className="eyebrow">{b.leave_type}</div>
+            {b.unlimited ? (
+              <div className="figure mt-3 text-fg">Unlimited</div>
+            ) : (
+              <div className="mt-3 flex items-baseline gap-2">
+                <span className="figure text-fg">{b.available}</span>
+                <span className="text-[0.9375rem] text-muted">of {total} left</span>
               </div>
             )}
-            <div className="mt-1.5 flex flex-wrap gap-x-3 text-xs text-blue-800/80">
+            {!b.unlimited && (
+              <div className="mt-4 flex h-1 overflow-hidden bg-alt" aria-hidden="true">
+                <div className="bg-fg" style={{ width: pct(b.used) }} />
+                <div className="bg-line-strong" style={{ width: pct(b.pending) }} />
+              </div>
+            )}
+            <div className="mt-3 flex flex-wrap gap-x-4 text-[0.9375rem] tabular-nums text-muted">
               <span>{b.used} used</span>
               <span>{b.pending} pending</span>
               {b.adjustment !== 0 && <span>{b.adjustment > 0 ? '+' : ''}{b.adjustment} adjusted</span>}
@@ -179,34 +232,34 @@ export function BalanceMatrix({ people, types }) {
   if (!people || !types) return <Spinner />;
   if (!people.length) return <EmptyState>No one to show.</EmptyState>;
   return (
-    <div className="relative -mx-6 overflow-x-auto px-6">
-      <table className="w-full min-w-[720px] border-collapse text-left text-sm">
+    <div className="relative -mx-[var(--tile-pad)] overflow-x-auto px-[var(--tile-pad)]">
+      <table className="w-full min-w-[720px] border-collapse text-left">
         <thead>
-          <tr className="border-b text-slate-500">
-            <th className="pb-2 pr-3 font-medium">Employee</th>
-            {types.map((t) => <th key={t.name} className="pb-2 pr-3 font-medium">{t.name.replace(' Leave', '')}</th>)}
+          <tr className="border-b">
+            <th className={TH}>Employee</th>
+            {types.map((t) => <th key={t.name} className={TH}>{t.name.replace(' Leave', '')}</th>)}
           </tr>
         </thead>
         <tbody className="divide-y">
           {people.map((p) => (
             <tr key={p.user_id}>
-              <td className="py-2 pr-3">
-                <div className="font-medium text-slate-800">{p.name}</div>
-                <div className="text-xs text-slate-400">{p.location}</div>
+              <td className={TD}>
+                <div className="font-medium text-fg">{p.name}</div>
+                <div className="text-[0.8125rem] text-muted">{p.location}</div>
               </td>
               {types.map((t) => {
                 const b = p.balances.find((x) => x.leave_type === t.name);
-                if (!b) return <td key={t.name} className="py-2 pr-3 text-slate-300">N/A</td>;
+                if (!b) return <td key={t.name} className={`${TD} text-muted`}>N/A</td>;
                 return (
-                  <td key={t.name} className="py-2 pr-3" title={b.unlimited ? `${b.used} used, ${b.pending} pending` : `Entitlement ${b.entitlement}, adjusted ${b.adjustment}, used ${b.used}, pending ${b.pending}`}>
+                  <td key={t.name} className={TD} title={b.unlimited ? `${b.used} used, ${b.pending} pending` : `Entitlement ${b.entitlement}, adjusted ${b.adjustment}, used ${b.used}, pending ${b.pending}`}>
                     {b.unlimited ? (
-                      <span className="text-slate-600">∞ <span className="text-xs text-slate-400">({b.used} used)</span></span>
+                      <span className="text-muted">∞ <span className="text-[0.8125rem]">({b.used} used)</span></span>
                     ) : (
-                      <span className={b.available <= 0 ? 'font-semibold text-red-600' : 'text-slate-800'}>
-                        {b.available}<span className="text-xs text-slate-400"> / {b.entitlement + b.adjustment}</span>
+                      <span className={b.available <= 0 ? 'font-semibold text-danger' : 'text-fg'}>
+                        {b.available}<span className="text-[0.8125rem] text-muted"> / {b.entitlement + b.adjustment}</span>
                       </span>
                     )}
-                    {b.pending > 0 && <div className="text-xs text-amber-600">{b.pending} pending</div>}
+                    {b.pending > 0 && <div className="text-[0.8125rem] text-muted">{b.pending} pending</div>}
                   </td>
                 );
               })}
@@ -225,7 +278,7 @@ export function PasswordFields({ onSubmit, busy, requireCurrent = true, submitLa
   const [error, setError] = useState('');
   return (
     <form
-      className="space-y-4"
+      className="space-y-5"
       onSubmit={async (e) => {
         e.preventDefault();
         if (next !== confirm) return setError('New passwords do not match.');
@@ -244,11 +297,11 @@ export function PasswordFields({ onSubmit, busy, requireCurrent = true, submitLa
       <div>
         <label className="label" htmlFor="pw-new">New password</label>
         <input id="pw-new" type="password" className="input" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" minLength={10} required />
-        <p className="mt-1 text-xs text-slate-400">At least 10 characters.</p>
+        <p className="mt-1.5 text-[0.8125rem] text-muted">At least 10 characters.</p>
       </div>
       <div>
         <label className="label" htmlFor="pw-confirm">Confirm new password</label>
-        <input id="pw-confirm" type="password" className="input" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="new-password" required />
+        <input id="pw-confirm" type="password" className="input" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="new-password" aria-invalid={Boolean(error) || undefined} required />
       </div>
       <button type="submit" className="btn-primary w-full" disabled={busy}>{busy ? 'Saving…' : submitLabel}</button>
     </form>
